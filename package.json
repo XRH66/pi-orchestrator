@@ -1,0 +1,28 @@
+{
+  "name": "pi-orchestrator",
+  "version": "1.0.0",
+  "description": "Task orchestration for Pi: progress reporting, verified task lists, settle gate and repeat-call guard.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XRH66/pi-orchestrator.git"
+  },
+  "homepage": "https://github.com/XRH66/pi-orchestrator#readme",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "scripts": {
+    "test": "node --test orchestrator.test.mjs orchestrator.claude.test.mjs orchestrator.batch8.test.mjs orchestrator.batch8.claude.test.mjs xhConfig.batch7.test.mjs"
+  }
+}
