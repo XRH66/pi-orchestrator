@@ -29,7 +29,7 @@ registerHooks({
   },
 });
 const { default: piOrchestrator } = await import("./index.ts");
-const { orchestratorConfigPaths } = await import("./xhConfig.ts");
+const { settingsPaths } = await import("./extensionSettings.ts");
 
 const BLOCK_REASON =
   "Blocked: the same call with identical arguments already ran twice with identical results. Try a different approach or ask the user with ask_user.";
@@ -45,8 +45,8 @@ function removeRoot(root) {
 }
 
 function writeValues(root, values) {
-  const paths = orchestratorConfigPaths(root);
-  fs.mkdirSync(paths.configDir, { recursive: true });
+  const paths = settingsPaths(root, "pi-orchestrator");
+  fs.mkdirSync(path.dirname(paths.valuesPath), { recursive: true });
   fs.writeFileSync(paths.valuesPath, JSON.stringify({ values, updatedAt: 1 }), "utf8");
   return paths.valuesPath;
 }
@@ -75,18 +75,19 @@ function createHarness(options = {}) {
   };
   if (options.root) {
     piOrchestrator(pi, {
+      runCommand: (...args) => pi.exec(...args),
       piAgentRoot: options.root,
       env: options.env ?? {},
       now: () => 1000,
       debugLog: () => {},
     });
   } else {
-    piOrchestrator(pi);
+    piOrchestrator(pi, { runCommand: (...args) => pi.exec(...args) });
   }
   const ctx = {
     cwd: options.cwd ?? process.cwd(),
     getContextUsage: () => ({ tokens: 0 }),
-    sessionManager: { getBranch: () => entries },
+    sessionManager: { getBranch: () => entries, getEntries: () => entries, getSessionId: () => "s1" },
     ui: { notify: (msg, level) => notifications.push({ msg, level }) },
   };
   async function emit(event, payload, useCtx = ctx) {
@@ -354,7 +355,7 @@ test("打转拦截：repeatCallLimit=0 关闭，1 视为 2（配置与行为）"
   try {
     writeValues(offRoot, { repeatCallLimit: 0 });
     const h = createHarness({ root: offRoot });
-    const schema = JSON.parse(fs.readFileSync(orchestratorConfigPaths(offRoot).schemaPath, "utf8"));
+    const schema = JSON.parse(fs.readFileSync(settingsPaths(offRoot, "pi-orchestrator").schemaPath, "utf8"));
     assert.deepEqual(schema.effective.repeatCallLimit, { value: 0, source: "file" });
     await h.startUser();
     for (let i = 1; i <= 5; i++) {
@@ -369,7 +370,7 @@ test("打转拦截：repeatCallLimit=0 关闭，1 视为 2（配置与行为）"
   try {
     writeValues(oneRoot, { repeatCallLimit: 1 });
     const h = createHarness({ root: oneRoot });
-    const schema = JSON.parse(fs.readFileSync(orchestratorConfigPaths(oneRoot).schemaPath, "utf8"));
+    const schema = JSON.parse(fs.readFileSync(settingsPaths(oneRoot, "pi-orchestrator").schemaPath, "utf8"));
     assert.deepEqual(schema.effective.repeatCallLimit, { value: 2, source: "file" });
     await h.startUser();
     assert.equal(await h.toolCall("bash", { toolCallId: "v1", input: { command: "ls" } }), undefined);

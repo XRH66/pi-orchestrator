@@ -29,7 +29,7 @@ registerHooks({
   },
 });
 const { default: piOrchestrator } = await import("./index.ts");
-const { orchestratorConfigPaths } = await import("./xhConfig.ts");
+const { settingsPaths } = await import("./extensionSettings.ts");
 
 const BLOCK_REASON =
   "Blocked: the same call with identical arguments already ran twice with identical results. Try a different approach or ask the user with ask_user.";
@@ -45,8 +45,8 @@ function removeRoot(root) {
 }
 
 function writeValues(root, values) {
-  const paths = orchestratorConfigPaths(root);
-  fs.mkdirSync(paths.configDir, { recursive: true });
+  const paths = settingsPaths(root, "pi-orchestrator");
+  fs.mkdirSync(path.dirname(paths.valuesPath), { recursive: true });
   fs.writeFileSync(paths.valuesPath, JSON.stringify({ values, updatedAt: 1 }), "utf8");
   return paths.valuesPath;
 }
@@ -75,18 +75,19 @@ function createHarness(options = {}) {
   };
   if (options.root) {
     piOrchestrator(pi, {
+      runCommand: (...args) => pi.exec(...args),
       piAgentRoot: options.root,
       env: options.env ?? {},
       now: () => 1000,
       debugLog: () => {},
     });
   } else {
-    piOrchestrator(pi);
+    piOrchestrator(pi, { runCommand: (...args) => pi.exec(...args) });
   }
   const ctx = {
     cwd: options.cwd ?? process.cwd(),
     getContextUsage: () => ({ tokens: 0 }),
-    sessionManager: { getBranch: () => entries },
+    sessionManager: { getBranch: () => entries, getEntries: () => entries, getSessionId: () => "s1" },
     ui: { notify: (msg, level) => notifications.push({ msg, level }) },
   };
   async function emit(event, payload, useCtx = ctx) {

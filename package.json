@@ -1,6 +1,6 @@
 {
   "name": "pi-orchestrator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Task orchestration for Pi: progress reporting, verified task lists, settle gate and repeat-call guard.",
   "license": "MIT",
   "type": "module",
@@ -23,6 +23,6 @@
     "typebox": "*"
   },
   "scripts": {
-    "test": "node --test orchestrator.test.mjs orchestrator.claude.test.mjs orchestrator.batch8.test.mjs orchestrator.batch8.claude.test.mjs xhConfig.batch7.test.mjs"
+    "test": "node --test"
   }
 }

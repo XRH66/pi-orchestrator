@@ -29,7 +29,7 @@ registerHooks({
   },
 });
 const { default: piOrchestrator } = await import("./index.ts");
-const { orchestratorConfigPaths } = await import("./xhConfig.ts");
+const { settingsPaths } = await import("./extensionSettings.ts");
 
 function makeRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pi-orchestrator-batch7-"));
@@ -41,8 +41,8 @@ function removeRoot(root) {
 
 let mtimeTick = 0;
 function writeValues(root, values) {
-  const paths = orchestratorConfigPaths(root);
-  fs.mkdirSync(paths.configDir, { recursive: true });
+  const paths = settingsPaths(root, "pi-orchestrator");
+  fs.mkdirSync(path.dirname(paths.valuesPath), { recursive: true });
   fs.writeFileSync(paths.valuesPath, JSON.stringify({ values, updatedAt: 55 }), "utf8");
   mtimeTick += 1;
   const when = new Date(Date.now() + mtimeTick * 5000);
@@ -73,6 +73,7 @@ function createHarness(options = {}) {
     },
   };
   piOrchestrator(pi, {
+      runCommand: (...args) => pi.exec(...args),
     piAgentRoot: options.root,
     env: options.env ?? {},
     now: options.now ?? (() => 1000),
@@ -81,7 +82,7 @@ function createHarness(options = {}) {
   const ctx = {
     cwd: options.cwd ?? process.cwd(),
     getContextUsage: () => ({ tokens: 0 }),
-    sessionManager: { getBranch: () => entries },
+    sessionManager: { getBranch: () => entries, getEntries: () => entries, getSessionId: () => "s1" },
     ui: { notify: (msg, level) => notifications.push({ msg, level }) },
   };
   async function emit(event, payload, useCtx = ctx) {
@@ -129,7 +130,7 @@ test("pi-orchestrator 说明文件：加载即写，含 items/effective/source/w
   try {
     let nowValue = 1234;
     const h = createHarness({ root, now: () => nowValue });
-    const paths = orchestratorConfigPaths(root);
+    const paths = settingsPaths(root, "pi-orchestrator");
     const schema = JSON.parse(fs.readFileSync(paths.schemaPath, "utf8"));
     assert.equal(schema.extension, "pi-orchestrator");
     assert.ok(typeof schema.title === "string" && schema.title.length > 0);
@@ -168,7 +169,7 @@ test("pi-orchestrator 说明文件：加载即写，含 items/effective/source/w
     const reloaded = JSON.parse(fs.readFileSync(paths.schemaPath, "utf8"));
     assert.equal(reloaded.writtenAt, 2345);
     assert.deepEqual(reloaded.effective.maxSettleRetries, { value: 3, source: "default" });
-    assert.ok(h.logs.some((line) => line.includes("maxSettleRetries") && line.includes("ignore invalid")));
+    assert.ok(h.logs.some((line) => line.includes("maxSettleRetries") && line.includes("无效")));
   } finally {
     removeRoot(root);
   }
@@ -178,7 +179,7 @@ test("pi-orchestrator 环境变量来源：用户值文件没有值时用环境�
   const root = makeRoot();
   try {
     const h = createHarness({ root, env: { XH_ORCH_MAX_SETTLE_RETRIES: "4" } });
-    const paths = orchestratorConfigPaths(root);
+    const paths = settingsPaths(root, "pi-orchestrator");
     const schema = JSON.parse(fs.readFileSync(paths.schemaPath, "utf8"));
     assert.deepEqual(schema.effective.maxSettleRetries, { value: 4, source: "env" });
     await h.startUser();
@@ -243,7 +244,7 @@ test("pi-orchestrator maxSettleRetries：越界或类型不对回退默认 3（�
       await h.sync(ONE_OPEN_TASK);
       const content = gateContent(await h.settle());
       assert.match(content, /\[SETTLE_GATE 1\/3\]/, "bad value " + JSON.stringify(bad) + " should fall back to 3");
-      const schema = JSON.parse(fs.readFileSync(orchestratorConfigPaths(root).schemaPath, "utf8"));
+      const schema = JSON.parse(fs.readFileSync(settingsPaths(root, "pi-orchestrator").schemaPath, "utf8"));
       assert.deepEqual(schema.effective.maxSettleRetries, { value: 3, source: "default" }, JSON.stringify(bad));
       assert.ok(h.logs.some((line) => line.includes("maxSettleRetries")), JSON.stringify(bad));
     } finally {
@@ -254,14 +255,14 @@ test("pi-orchestrator maxSettleRetries：越界或类型不对回退默认 3（�
   {
     const root = makeRoot();
     try {
-      const paths = orchestratorConfigPaths(root);
-      fs.mkdirSync(paths.configDir, { recursive: true });
+      const paths = settingsPaths(root, "pi-orchestrator");
+      fs.mkdirSync(path.dirname(paths.valuesPath), { recursive: true });
       fs.writeFileSync(paths.valuesPath, "{broken", "utf8");
       const h = createHarness({ root });
       await h.startUser();
       await h.sync(ONE_OPEN_TASK);
       assert.match(gateContent(await h.settle()), /\[SETTLE_GATE 1\/3\]/);
-      assert.ok(h.logs.some((line) => line.includes("corrupt") || line.includes("unreadable")));
+      assert.ok(h.logs.some((line) => line.includes("损坏") || line.includes("损坏")));
     } finally {
       removeRoot(root);
     }
@@ -275,7 +276,7 @@ test("pi-orchestrator maxSettleRetries：越界或类型不对回退默认 3（�
       await h.startUser();
       await h.sync(ONE_OPEN_TASK);
       assert.match(gateContent(await h.settle()), new RegExp("\\[SETTLE_GATE 1/" + expected + "\\]"));
-      const schema = JSON.parse(fs.readFileSync(orchestratorConfigPaths(root).schemaPath, "utf8"));
+      const schema = JSON.parse(fs.readFileSync(settingsPaths(root, "pi-orchestrator").schemaPath, "utf8"));
       assert.deepEqual(schema.effective.maxSettleRetries, { value, source: "file" });
     } finally {
       removeRoot(root);

@@ -61,11 +61,11 @@ function createHarness(options = {}) {
       return execImpl(command, args, execOptions);
     },
   };
-  piOrchestrator(pi);
+  piOrchestrator(pi, { runCommand: (...args) => pi.exec(...args) });
   const ctx = {
     cwd: options.cwd ?? process.cwd(),
     getContextUsage: () => ({ tokens: options.tokens ?? 0 }),
-    sessionManager: { getBranch: () => entries },
+    sessionManager: { getBranch: () => entries, getEntries: () => entries, getSessionId: () => "s1" },
     ui: { notify: (msg, level) => notifications.push({ msg, level }) },
   };
   async function emit(event, payload, useCtx = ctx) {
@@ -700,4 +700,23 @@ test("session restore keeps the one-shot completion reminder state", async () =>
   const again = await restored.sync(doneTasks);
   assert.equal(again.content.length, 1);
   assert.doesNotMatch(resultText(again), /\[ORCH_HINT\]/);
+});
+
+test("a restored state never changes the stored history entry", async () => {
+  const stored = { type: "custom", customType: "orch_task_state", data: { tasks: [], activeBgTaskIds: ["old"], assumptions: [] } };
+  const h = createHarness({ branch: [stored] });
+  await h.emit("session_start", {}, h.ctx);
+  await h.work("bg_run", { details: { task: { id: "new" } } });
+  assert.deepEqual(h.lastState().activeBgTaskIds, ["old", "new"]);
+  assert.deepEqual(stored.data.activeBgTaskIds, ["old"]);
+});
+
+test("a change may carry only id and status; a new task without a title shows its id", async () => {
+  const h = createHarness();
+  await h.sync([{ id: "a", title: "写文件", status: "in_progress" }]);
+  await h.sync([{ id: "a", status: "done" }, { id: "b", status: "pending" }]);
+  assert.deepEqual(h.lastState().tasks, [
+    { id: "a", title: "写文件", status: "done" },
+    { id: "b", title: "b", status: "pending" },
+  ]);
 });

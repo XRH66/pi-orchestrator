@@ -60,11 +60,11 @@ function createHarness(options = {}) {
       return execImpl(command, args, execOptions);
     },
   };
-  piOrchestrator(pi);
+  piOrchestrator(pi, { runCommand: (...args) => pi.exec(...args) });
   const ctx = {
     cwd: options.cwd ?? process.cwd(),
     getContextUsage: () => ({ tokens: options.tokens ?? 0 }),
-    sessionManager: { getBranch: () => entries },
+    sessionManager: { getBranch: () => entries, getEntries: () => entries, getSessionId: () => "s1" },
     ui: { notify: (msg, level) => notifications.push({ msg, level }) },
   };
   async function emit(event, payload, useCtx = ctx) {
