@@ -8,11 +8,17 @@ import { toolResultText } from "./sessionView.ts";
 const REPEAT_CALL_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   "ask_user",
   "orch_sync_tasks",
-  "emit_progress",
   "xh_bg_expect_quiet",
 ]);
-const REPEAT_CALL_BLOCK_REASON =
-  "Blocked: the same call with identical arguments already ran twice with identical results. Try a different approach or ask the user with ask_user.";
+/** Tools that ask how background work is doing; its end starts a new turn by itself, so asking again gains nothing. */
+const STATUS_TOOLS: ReadonlySet<string> = new Set(["bg_status", "bg_logs", "bg_wait", "subagent", "check_subsession"]);
+
+function blockReason(toolName: string, times: number): string {
+  const ran = `Blocked: this exact call already ran ${times === 1 ? "once" : `${times} times in a row`} with the same result.`;
+  return STATUS_TOOLS.has(toolName)
+    ? `${ran} Do not poll: do other work, or end your turn; you are woken when it ends.`
+    : `${ran} Try a different approach or ask the user with ask_user.`;
+}
 
 interface RepeatCallProgress {
   lastHash: string | null;
@@ -91,7 +97,7 @@ export function createRepeatGuard(): RepeatGuard {
       if (toolName === "" || limit <= 0 || REPEAT_CALL_EXEMPT_TOOLS.has(toolName)) return undefined;
       const key = repeatCallKey(toolName, input ?? {});
       const seen = progress.get(key);
-      if (seen && seen.lastHash !== null && seen.sameHashCount >= limit - 1) return REPEAT_CALL_BLOCK_REASON;
+      if (seen && seen.lastHash !== null && seen.sameHashCount >= limit - 1) return blockReason(toolName, seen.sameHashCount);
       // Only consecutive identical calls count: any other non-exempt call in between (edit, write,
       // a different command) may have changed the world, so rerunning afterwards is not a loop.
       for (const other of [...progress.keys()]) {

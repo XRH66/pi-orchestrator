@@ -1,7 +1,10 @@
 // What the settle gate needs to know about pi-background-tasks jobs: their real state from the live registry, or,
 // when that extension does not answer, the structured status it left in the session branch.
 
+import * as fs from "node:fs";
+import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { commandLifetime, logShowsServer } from "./longLived.ts";
 
 const REQUEST_CHANNEL = "pi-background-tasks:request:v1";
 const RESPONSE_CHANNEL = "pi-background-tasks:response:v1";
@@ -9,15 +12,17 @@ const QUERY_TIMEOUT_MS = 1000;
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "killed", "exited", "finished"]);
 const TERMINAL_WORDS = [...TERMINAL_STATUSES].join("|");
 const STATUS_TOOLS: ReadonlySet<string> = new Set(["bg_status", "bg_logs", "bg_wait", "bg_kill"]);
-/** Commands that normally run until someone stops them. */
-const LONG_LIVED = /(?:^|[\s:/\\-])(?:dev|serve|server|watch|start|preview|vite|nodemon|uvicorn|gunicorn|jupyter|runserver)(?:$|[\s:.-])|tail\s+-f/i;
+const LOG_HEAD_BYTES = 8 * 1024;
 
 export interface BgTaskInfo {
   id: string;
   status: string;
   name?: string;
   command?: string;
+  cwd?: string;
+  outputPath?: string;
   startTime?: number;
+  exitCode?: number | null;
 }
 
 export function isTerminalStatus(status: unknown): boolean {
@@ -44,9 +49,26 @@ export function queryBgTasks(pi: ExtensionAPI): Promise<BgTaskInfo[] | null> {
   });
 }
 
+/** The first part of what the job printed; empty when it cannot be read. */
+function logHead(task: BgTaskInfo): string {
+  if (!task.outputPath) return "";
+  let file: number | null = null;
+  try {
+    file = fs.openSync(path.resolve(task.cwd ?? ".", task.outputPath), "r");
+    const buffer = Buffer.alloc(LOG_HEAD_BYTES);
+    return buffer.toString("utf8", 0, fs.readSync(file, buffer, 0, LOG_HEAD_BYTES, 0));
+  } catch {
+    return "";
+  } finally {
+    if (file !== null) fs.closeSync(file);
+  }
+}
+
 /** True when the model can reasonably be waiting for this job: it began in this run and will end by itself. */
 export function mayBeAwaited(task: BgTaskInfo, runStartedAt: number): boolean {
-  return (task.startTime ?? Infinity) >= runStartedAt && !LONG_LIVED.test(`${task.name ?? ""} ${task.command ?? ""}`);
+  if ((task.startTime ?? Infinity) < runStartedAt) return false;
+  const lifetime = commandLifetime(task.command ?? "");
+  return lifetime === "finite" || (lifetime === "unknown" && !logShowsServer(logHead(task)));
 }
 
 /** Of `ids`, the jobs the branch reports as ended. Log text is never read as a status. */

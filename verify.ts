@@ -1,11 +1,14 @@
 // Checks behind "done": the declared artifact exists and the declared command succeeds.
 
-import { spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const VERIFY_TIMEOUT_MS = 120_000;
+export const DEFAULT_VERIFY_SECONDS = 120;
+export const MIN_VERIFY_SECONDS = 5;
+export const MAX_VERIFY_SECONDS = 1800;
 const MAX_OUTPUT_CHARS = 64 * 1024;
+const TASKKILL_MS = 3_000;
 
 export interface CommandResult {
   code: number;
@@ -37,13 +40,15 @@ export function findPowerShell(searchPath = process.env.PATH ?? process.env.Path
   return installed ? "pwsh.exe" : "powershell.exe";
 }
 
-function killTree(pid: number): void {
+/** Ends the command and what it started. taskkill needs Windows' WMI service; when that hangs, only the command itself ends. */
+function killTree(child: ChildProcess): void {
+  if (child.pid === undefined) return;
   if (process.platform === "win32") {
-    spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => undefined);
+    execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: TASKKILL_MS }, () => child.kill());
     return;
   }
   try {
-    process.kill(-pid, "SIGKILL");
+    process.kill(-child.pid, "SIGKILL");
   } catch {
     // Already gone.
   }
@@ -70,7 +75,7 @@ export const runCommandTree: RunCommand = (command, args, { cwd, timeout, signal
     const stop = (note: string, code: number) => {
       if (ended !== null) return;
       ended = note;
-      if (child.pid !== undefined) killTree(child.pid);
+      killTree(child);
       child.stdout.destroy();
       child.stderr.destroy();
       finish(code, note);
@@ -91,8 +96,9 @@ export const runCommandTree: RunCommand = (command, args, { cwd, timeout, signal
     });
   });
 
-export function runVerifyCommand(run: RunCommand, command: string, cwd: string, signal?: AbortSignal): Promise<CommandResult> {
-  const options = { cwd, timeout: VERIFY_TIMEOUT_MS, ...(signal ? { signal } : {}) };
+export function runVerifyCommand(run: RunCommand, command: string, cwd: string, signal?: AbortSignal, timeoutSeconds?: number): Promise<CommandResult> {
+  const seconds = Number.isFinite(timeoutSeconds) ? Math.min(Math.max(Number(timeoutSeconds), MIN_VERIFY_SECONDS), MAX_VERIFY_SECONDS) : DEFAULT_VERIFY_SECONDS;
+  const options = { cwd, timeout: seconds * 1000, ...(signal ? { signal } : {}) };
   if (process.platform !== "win32") return run("sh", ["-c", command], options);
   return run(findPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", command], options);
 }
